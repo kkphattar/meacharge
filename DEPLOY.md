@@ -30,7 +30,7 @@ nano .env
 กรอกค่าจริงทั้งหมด (mail, LINE channel, OCPP server, secret_key เป็นต้น)
 - `database_url` ถ้าใช้ SQLite ปล่อยเป็น `sqlite:///db.sqlite3` ได้ (ไฟล์จะอยู่ใน `instance/` ซึ่ง mount เป็น volume แล้ว)
 - `REDIS_HOST=redis` (ชื่อ service ใน docker-compose ไม่ใช่ `localhost`)
-- `web_url` ใส่ `http://<DROPLET_IP>` ไปก่อน แล้วค่อยเปลี่ยนเป็น `https://yourdomain.com` ในขั้นตอนที่ 8
+- `web_url` ใส่ `http://<DROPLET_IP>` ไปก่อน แล้วค่อยเปลี่ยนเป็น `https://evfleet.meadevplatform.com` ในขั้นตอนที่ 8
 
 ## 5. รันระบบครั้งแรก (HTTP ผ่าน IP)
 config `nginx/conf.d/app.conf` เริ่มต้นเป็น HTTP-only อยู่แล้ว (ใช้ได้แม้ยังไม่มี domain — เพียงแต่ค่า `server_name` จะไม่ตรง แต่ nginx ยังรับ request ได้ตามปกติ):
@@ -58,46 +58,34 @@ docker compose up -d
 ## เมื่อมี domain แล้ว ทำขั้นตอนต่อไปนี้
 
 ## 7. ตั้งค่า DNS
-ที่ผู้ให้บริการ domain ของคุณ ให้เพิ่ม A record ชี้ไปที่ IP ของ Droplet:
+โดเมน `meadevplatform.com` ใช้ DNS ของ DigitalOcean: ไปที่ Networking > Domains > `meadevplatform.com` แล้วเพิ่ม A record:
 ```
-A    yourdomain.com    -> <DROPLET_IP>
+A    evfleet    -> <DROPLET_IP>
 ```
-รอ DNS propagate (ตรวจสอบด้วย `nslookup yourdomain.com`)
-
-อัปเดต `.env` บน Droplet: เปลี่ยน `web_url=https://yourdomain.com` แล้ว `docker compose restart web`
+รอ DNS propagate (ตรวจสอบด้วย `nslookup evfleet.meadevplatform.com`)
 
 ## 8. ขอ SSL certificate (Let's Encrypt) และสลับเป็น HTTPS
-แก้ `DOMAIN_NAME` ใน config ให้เป็นโดเมนจริง:
+ขอ certificate บน Droplet ขณะที่ nginx ยังรันอยู่ (ต้องใส่ `--entrypoint certbot` เพราะ service `certbot` ถูกตั้ง entrypoint เป็น loop ต่ออายุ):
 ```bash
-sed -i "s/DOMAIN_NAME/mea2charge.com/g" nginx/conf.d/app.conf
-docker compose restart nginx
-```
-
-ขอ certificate:
-```bash
-docker compose run --rm certbot certonly --webroot \
+docker compose run --rm --entrypoint certbot certbot certonly --webroot \
   -w /var/www/certbot \
-  -d mea2charge.com \
-  --email phattarin.ki@gmail.com --agree-tos --no-eff-email
-
-  docker compose run --rm --entrypoint certbot certbot certonly --webroot \
-  -w /var/www/certbot \
-  -d mea2charge.com \
+  -d evfleet.meadevplatform.com \
   --email phattarin.ki@gmail.com --agree-tos --no-eff-email
 ```
 
-สลับเป็น config แบบ HTTPS:
+`nginx/conf.d/app.conf` ใน repo ตั้งค่า HTTPS ของ `evfleet.meadevplatform.com` ไว้แล้ว ให้ push **หลังจาก** ได้ certificate แล้วเท่านั้น (ไม่อย่างนั้น nginx จะโหลด config ไม่ผ่าน) และอย่าแก้ไฟล์นี้บน Droplet โดยตรง เพราะจะชนกับ `git pull` ตอน auto-deploy
+
+อัปเดต `.env` บน Droplet: `web_url=https://evfleet.meadevplatform.com` และ `SESSION_COOKIE_SECURE=true` แล้วรัน:
 ```bash
-cp nginx/conf.d/app-ssl.conf nginx/conf.d/app.conf
-sed -i "s/DOMAIN_NAME/mea2charge.com/g" nginx/conf.d/app.conf
-docker compose up -d
-docker compose exec nginx nginx -s reload
+docker compose up -d web
+docker compose exec nginx nginx -t && docker compose exec nginx nginx -s reload
 ```
+(`docker compose restart web` ไม่โหลดค่า `.env` ใหม่ และ workflow deploy ไม่ได้ reload nginx ให้)
 
-ตอนนี้เว็บควรเข้าถึงได้ผ่าน `https://yourdomain.com` แล้ว และ `certbot` container จะต่ออายุ certificate ให้อัตโนมัติทุก 12 ชั่วโมง
+เว็บจะเข้าได้ที่ `https://evfleet.meadevplatform.com` และ `certbot` container จะตรวจต่ออายุ certificate ทุก 12 ชั่วโมง (nginx ต้อง reload จึงจะใช้ certificate ใบใหม่)
 
-## 9. ตั้งค่า LINE webhook
-ไปที่ LINE Developers Console แล้วตั้ง Webhook URL เป็น `https://yourdomain.com/<line_webhook_path>`
+## 9. ตั้งค่า LINE Login
+ไปที่ LINE Developers Console > LINE Login channel > Callback URL แล้วตั้งเป็น `https://evfleet.meadevplatform.com/callback`
 
 ---
 
